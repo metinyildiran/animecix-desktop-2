@@ -21,11 +21,15 @@ export class Downloader extends EventEmitter {
   private hasFailed = false;
   private speedSamples: { time: number; bytes: number }[] = [];
 
+  private nextReadAt = 0;
+  private lastLimit = 0;
+
   constructor(
     url: string,
     outputPath: string,
     chunks: ChunkState[],
     storage: StorageService,
+    private readonly getSpeedLimit: () => number = () => 0,
   ) {
     super();
     this.url = url;
@@ -252,9 +256,13 @@ export class Downloader extends EventEmitter {
           const writer = fs.createWriteStream(chunk.tempPath, { flags: 'a' });
           let bytesSinceLastPersist = 0;
 
+          let throttleTimer: ReturnType<typeof setTimeout> | undefined;
+          writer.on('error', reject);
+
           // Release the file handle when the request is aborted (pause/cancel/
           // sibling failure); on Windows an open handle blocks deleting the part.
           res.on('close', () => {
+            clearTimeout(throttleTimer);
             if (!writer.writableEnded) writer.end();
           });
 
@@ -263,6 +271,33 @@ export class Downloader extends EventEmitter {
               req.destroy();
               if (!writer.writableEnded) writer.end();
               return;
+            }
+
+            const limit = this.getSpeedLimit();
+            const now = performance.now();
+            if (limit !== this.lastLimit) {
+              this.nextReadAt = now;
+              this.lastLimit = limit;
+            }
+            if (limit > 0) {
+              this.nextReadAt = Math.max(now, this.nextReadAt) + data.length * 1000 / limit;
+            }
+
+            const canWrite = writer.write(data);
+            if (limit > 0 || !canWrite) {
+              res.pause();
+              const readAt = limit > 0 ? this.nextReadAt : now;
+              const resumeWhenReady = () => {
+                if (res.destroyed) return;
+                const delay = readAt - performance.now();
+                if (delay > 0) {
+                  throttleTimer = setTimeout(() => res.resume(), Math.ceil(delay));
+                } else {
+                  res.resume();
+                }
+              };
+              if (canWrite) resumeWhenReady();
+              else writer.once('drain', resumeWhenReady);
             }
 
             chunk.bytesDownloaded += data.length;
@@ -329,7 +364,7 @@ export class Downloader extends EventEmitter {
             reject(err);
           });
 
-          res.pipe(writer, { end: false });
+
         },
       );
 

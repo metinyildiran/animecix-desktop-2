@@ -188,6 +188,16 @@ export class DownloadQueue extends EventEmitter {
     }
   }
 
+  private speedLimit = 0;
+
+  getSpeedLimit(): number {
+    return this.speedLimit;
+  }
+
+  setSpeedLimit(bytesPerSecond: number): void {
+    this.speedLimit = bytesPerSecond;
+  }
+
   getQueue(): DownloadProgress[] {
     const all = this.storage.getAllDownloads();
     return all.map((item) => {
@@ -199,6 +209,7 @@ export class DownloadQueue extends EventEmitter {
         id: item.id,
         episodeId: item.episodeId,
         title: item.title,
+        animeTitle: this.storage.getAnimeTitleForEpisode?.(item.episodeId) ?? undefined,
         status: item.status,
         progressPercent:
           item.totalBytes > 0 ? (downloadedBytes / item.totalBytes) * 100 : 0,
@@ -228,6 +239,7 @@ export class DownloadQueue extends EventEmitter {
       next.outputPath,
       next.chunks,
       this.storage,
+      () => this.speedLimit,
     );
     this.activeDownloader = downloader;
 
@@ -264,10 +276,11 @@ export class DownloadQueue extends EventEmitter {
     });
 
     downloader.on('error', (err: Error) => {
+      if (this.activeDownloader !== downloader) return;
       this.storage.updateDownloadStatus(next.id, 'failed');
       this.activeDownloader = null;
       this.activeDownloadId = null;
-      this.emit('error', { id: next.id, error: err });
+      this.emit('downloadFailed', { id: next.id, error: err });
       this.processNext();
     });
 

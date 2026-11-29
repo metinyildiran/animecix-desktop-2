@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { LibraryAnime } from '../types';
 
 interface Props {
@@ -8,17 +8,22 @@ interface Props {
 }
 
 export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const continueAnime = async () => {
+    setBusy(true);
+    setError(false);
+    try { await window.animecix?.continueLibraryAnime(anime.animeTitle); }
+    catch { setError(true); }
+    finally { setBusy(false); }
+  };
   const posterUrl = anime.posterPath
     ? `animecix-library://posters/${anime.posterPath.split(/[/\\]/).pop() ?? ''}`
     : '';
 
   return (
     <div
-      onClick={onClick}
-      onKeyDown={(e) => e.key === 'Enter' && onClick()}
-      role="button"
-      tabIndex={0}
-      aria-expanded={isExpanded}
+      className="library-poster"
       style={{
         aspectRatio: '2 / 3',
         borderRadius: 8, overflow: 'hidden',
@@ -66,7 +71,7 @@ export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
 
       {/* Title */}
       <div style={{
-        position: 'absolute', bottom: 8, left: 8, right: 8,
+        position: 'absolute', bottom: 48, left: 8, right: 8,
         fontSize: 16, fontWeight: 600, lineHeight: '1.3',
         color: '#f9fafb',
         overflow: 'hidden', textOverflow: 'ellipsis',
@@ -75,14 +80,11 @@ export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
         {anime.animeTitle}
       </div>
 
-      {/* Episode count chip */}
-      <div style={{
-        position: 'absolute', bottom: 8, right: 8,
-        fontSize: 13, fontWeight: 600, lineHeight: '1.4',
-        color: 'var(--text-muted)',
-      }}>
-        {anime.episodeCount} bölüm
-      </div>
+      <button type="button" className="library-poster-open" aria-label={anime.animeTitle + ' bölümleri'} aria-expanded={isExpanded} onClick={onClick} />
+      {error && <span className="library-poster-error" role="alert">Bölüm açılamadı.</span>}
+      <button type="button" className="library-poster-continue" disabled={busy} onClick={() => void continueAnime()}>
+        ▶ Devam et
+      </button>
     </div>
   );
 }

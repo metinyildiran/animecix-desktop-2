@@ -444,16 +444,19 @@ export class StorageService {
     createdAt: number;
     offlineUrl: string;
     watched: boolean;
+    watchedAt: number | null;
   }[] {
     const rows = this.db
       .prepare(
         `SELECT episode_id, anime_title, season_number, episode_number,
                 translator, source, size_bytes, created_at,
                 EXISTS (SELECT 1 FROM library_watched w
-                        WHERE w.episode_id = episode_metadata.episode_id) AS watched
+                        WHERE w.episode_id = episode_metadata.episode_id) AS watched,
+                (SELECT w.watched_at FROM library_watched w
+                 WHERE w.episode_id = episode_metadata.episode_id) AS watched_at
          FROM episode_metadata
          WHERE anime_title = ?
-         ORDER BY season_number ASC, CAST(episode_number AS INTEGER) ASC`
+         ORDER BY CAST(season_number AS INTEGER) ASC, CAST(episode_number AS INTEGER) ASC, created_at ASC`
       )
       .all(animeTitle) as Record<string, unknown>[];
     return rows.map((r) => ({
@@ -467,6 +470,7 @@ export class StorageService {
       createdAt: r['created_at'] as number,
       offlineUrl: `animecix-offline://episode/${r['episode_id']}/video`,
       watched: Boolean(r['watched']),
+      watchedAt: r['watched_at'] as number | null,
     }));
   }
 

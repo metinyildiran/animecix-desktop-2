@@ -2,7 +2,7 @@
   background:
     radial-gradient(circle at 20% 10%, rgba(0, 116, 228, 0.16), transparent 32%),
     radial-gradient(circle at 82% 78%, rgba(0, 116, 228, 0.10), transparent 34%),
-    #050505;
+    var(--ui-background);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -44,13 +44,13 @@
 }
 
 .vds-video-layout {
-  --video-brand: #0074e4;
-  --media-brand: #0074e4;
+  --video-brand: var(--ui-accent);
+  --media-brand: var(--ui-accent);
   --media-focus-ring-color: rgba(0, 116, 228, 0.65);
-  --media-slider-track-fill-bg: #0074e4;
-  --media-menu-bg: rgba(10, 10, 10, 0.48);
+  --media-slider-track-fill-bg: var(--ui-accent);
+  --media-menu-bg: color-mix(in srgb, var(--ui-panel) 92%, transparent);
   --media-menu-border: 1px solid rgba(255, 255, 255, 0.12);
-  --media-menu-border-radius: 12px;
+  --media-menu-border-radius: var(--ui-radius);
   --media-menu-item-border-radius: 8px;
   --media-menu-section-border-radius: 8px;
   --media-menu-item-height: 32px;
@@ -446,88 +446,57 @@
   pointer-events: none;
 }
 
-/* Offline header bar */
-.offline-header {
+/* The desktop title bar occupies its own row above the video. */
+.player-stage { height: 100dvh; }
+.offline-player-stage,
+.offline-player-stage[data-media-player] {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 999999;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 64px;
-  padding: 12px 18px 20px max(18px, env(safe-area-inset-left));
-  background: linear-gradient(to bottom, rgba(0,0,0,0.82), rgba(0,0,0,0.28), transparent);
-  pointer-events: none;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-}
-
-.offline-header > * {
-  pointer-events: auto;
-}
-
-.offline-back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-color: rgba(10, 10, 10, 0.62);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 50%;
-  width: 40px;
-  height: 40px;
-  cursor: pointer;
-  transition: background-color 0.2s, transform 0.2s;
-  flex-shrink: 0;
-}
-
-.offline-back-btn:hover {
-  background-color: rgba(255, 255, 255, 0.18);
-  transform: translateX(-1px);
-}
-
-.offline-episode-info {
-  color: white;
-  font-size: 14px;
-  font-weight: 650;
-  white-space: nowrap;
+  inset: env(titlebar-area-height, 56px) 0 0;
+  width: 100%;
+  height: calc(100dvh - env(titlebar-area-height, 56px));
+  max-height: calc(100dvh - env(titlebar-area-height, 56px));
+  aspect-ratio: auto;
   overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1;
-  min-width: 0;
-  text-shadow: 0 1px 3px rgba(0,0,0,0.8);
 }
-
-/* Offline navigation (prev/next episode) */
-.offline-nav {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
+.offline-player-stage[data-media-player][data-fullscreen],
+.offline-player-stage:fullscreen {
+  inset: 0;
+  height: 100%;
+  max-height: none;
 }
-
-.offline-nav-btn {
+.offline-player-stage video { object-fit: contain; }
+.offline-header {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+  height: env(titlebar-area-height, 56px);
   display: flex;
   align-items: center;
-  justify-content: center;
-  background-color: rgba(10, 10, 10, 0.62);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 50%;
-  width: 40px;
-  height: 40px;
+  gap: 10px;
+  padding: 0 max(12px, calc(100vw - env(titlebar-area-width, 100vw))) 0 12px;
+  background: #111214;
+  border-bottom: 1px solid var(--ui-border);
+  color: var(--ui-muted);
+  -webkit-app-region: drag;
+  font-size: 13px;
+}
+.offline-header.mac { padding-left: 82px; }
+.offline-header span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.offline-back-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-text);
   cursor: pointer;
-  transition: background-color 0.2s, transform 0.2s;
+  -webkit-app-region: no-drag;
 }
-
-.offline-nav-btn:hover {
-  background-color: rgba(255, 255, 255, 0.18);
-  transform: scale(1.04);
-}
+.offline-back-btn:hover { background: #ffffff12; }
+.offline-back-btn:focus-visible { outline: 2px solid var(--ui-accent); }
 
 /* Loading spinner */
 .loadingio-spinner-rolling {
@@ -551,7 +520,7 @@
   border: 5px solid #fff;
   border-radius: 50%;
   animation: ldio-spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
-  border-color: #0074e4 transparent #1a8fff transparent;
+  border-color: var(--ui-accent) transparent #1a8fff transparent;
 }
 
 @keyframes ldio-spin {
@@ -643,9 +612,6 @@
     right: 14px;
   }
 
-  .offline-header {
-    padding-right: 12px;
-  }
 }
 
 /* ── Frame interpolation compact switch (settings menu) ────────────── */
@@ -671,7 +637,7 @@
 }
 
 .ve-switch-compact.on {
-  background: #0074E4;
+  background: var(--ui-accent);
 }
 
 .ve-switch-compact.loading {
@@ -694,3 +660,32 @@
 .ve-switch-compact.on .ve-switch-compact-thumb {
   transform: translateX(16px);
 }
+.episode-dock {
+  position: relative;
+  flex-shrink: 0;
+  z-index: 30;
+  color: var(--ui-text);
+  font: 500 13px/1.4 Inter, system-ui, sans-serif;
+}
+.episode-dock button { color: inherit; background: transparent; border: 0; border-radius: 8px; padding: 8px; cursor: pointer; font: inherit; }
+.episode-dock button:hover { background: #ffffff15; }
+.episode-dock button:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 1px; }
+.episode-dock button:disabled { opacity: .35; cursor: default; }
+.episode-dock .episode-list-toggle { display: grid; place-items: center; color: #fff; }
+.episode-queue {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(440px, calc(100vw - 170px));
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 12px 36px #0008;
+  overflow: hidden;
+}
+.episode-queue header { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; }
+.episode-queue p { padding: 0 12px; color: var(--ui-muted); }
+.episode-queue ol { list-style: none; padding: 0 8px 8px; margin: 0; max-height: min(50dvh, 420px); overflow: auto; }
+.episode-queue li button { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.episode-queue button[aria-current=true] { background: #84c0ff20; color: var(--ui-accent); }
+.episode-flags { display: flex; gap: 10px; color: var(--ui-accent); }

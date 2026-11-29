@@ -48,7 +48,7 @@
   overflow-y: auto;
   /* Glass look must match the settings menus (EmbedPlayer.css defines the
      --media-menu-* tokens on .vds-video-layout, so they cascade here). */
-  background: var(--media-menu-bg, rgba(10, 10, 10, 0.62));
+  background: var(--media-menu-bg, var(--ui-panel));
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   border: var(--media-menu-border, 1px solid rgba(255, 255, 255, 0.12));

@@ -18,6 +18,7 @@ export function SearchBar({ value, onChange }: Props) {
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {
+      clearTimeout(timerRef.current);
       setLocalValue('');
       onChange('');
     }
@@ -34,7 +35,8 @@ export function SearchBar({ value, onChange }: Props) {
   return (
     <div style={{ display: 'flex', justifyContent: 'center' }}>
       <input
-        type="text"
+        type="search"
+        aria-label="Kütüphanede anime ara"
         placeholder="Anime ara..."
         value={localValue}
         onChange={handleInput}
@@ -46,7 +48,6 @@ export function SearchBar({ value, onChange }: Props) {
           borderRadius: 8, padding: '0 16px',
           color: 'var(--text-primary)', fontSize: 14,
           fontWeight: 400, lineHeight: '1.5',
-          outline: 'none',
         }}
       />
     </div>

@@ -1,3 +1,4 @@
+import { EpisodeBar } from './EpisodeBar';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   MediaPlayer,
@@ -78,6 +79,7 @@ export function EmbedPlayer() {
   const vid = parseVidFromSearch();
   const isOffline = id === 'offline';
 
+  const holdPlayback = useRef(false);
   const playerRef = useRef<MediaPlayerInstance>(null);
   const readyFiredRef = useRef(false);
 
@@ -268,7 +270,8 @@ export function EmbedPlayer() {
     changeSub,
     changeVideo,
     onInitVideoData,
-    liveCallbacks
+    liveCallbacks,
+    holdPlayback
   );
 
   // Report caption changes to parent (when user manually changes subtitles in player UI)
@@ -356,10 +359,19 @@ export function EmbedPlayer() {
   // Event handlers
   function onCanPlay() {
     qualityGuard.handleCanPlay();
-    playerRef.current?.play().catch(() => {});
+    if (!readyFiredRef.current) {
+      if (offlineNav?.startPaused) holdPlayback.current = true;
+      if (isOffline || document.hasFocus()) playerRef.current?.el?.focus({ preventScroll: true });
+    }
+    if (isOffline && !readyFiredRef.current && offlineNav?.resumeTime && playerRef.current) {
+      const player = playerRef.current;
+      if (offlineNav.resumeTime < player.duration - 2) player.currentTime = offlineNav.resumeTime;
+    }
+    const pausedStart = holdPlayback.current;
+    if (!pausedStart) playerRef.current?.play().catch(() => {});
     // That promise never settles at all when the pipeline comes up with nothing
     // at the playhead, so watch the playhead instead of awaiting it.
-    playback.arm();
+    if (!pausedStart) playback.arm();
 
     postToParent('canPlay', { first: !readyFiredRef.current });
 
@@ -373,7 +385,7 @@ export function EmbedPlayer() {
     playback.disarm();
     keepAwake.release();
     if (isOffline && playerRef.current) {
-      await reportLibraryProgress(playerRef.current.currentTime, playerRef.current.duration);
+      await reportLibraryProgress(playerRef.current.currentTime, playerRef.current.duration, true);
     }
     if (isOffline && offlineNav?.nextEpisodeId) {
       // INTENTIONAL `any` — offline player has no preload bridge. See OPEN-SOURCE-AUDIT.md §2.
@@ -384,97 +396,70 @@ export function EmbedPlayer() {
   }
 
   function onPlay() {
+    holdPlayback.current = false;
     keepAwake.acquire();
     postToParent('play');
   }
 
+  const savePosition = () => {
+    const player = playerRef.current;
+    return reportLibraryProgress(player?.currentTime ?? 0, player?.duration ?? 0, true);
+  };
+
   function onPause() {
+    void savePosition();
     keepAwake.release();
     postToParent('pause');
   }
 
+  const playerTitlebar = isOffline && (
+    <header className={`offline-header${navigator.platform.startsWith('Mac') ? ' mac' : ''}`}>
+      <button
+        type="button"
+        className="offline-back-btn"
+        aria-label="Kütüphaneye dön"
+        onClick={() => void savePosition().finally(() => window.animecix?.showLibrary())}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" width="18" height="18">
+          <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
+        </svg>
+      </button>
+      {offlineNav?.episodeTitle && <span>{offlineNav.episodeTitle}</span>}
+    </header>
+  );
+
   if (loading) {
     return (
-      <div className="loading">
+      <>{playerTitlebar}<div className={isOffline ? "loading offline-player-stage" : "loading"}>
         <div className="loadingio-spinner-rolling">
           <div className="ldio-spinner">
             <div></div>
           </div>
         </div>
-      </div>
+      </div></>
     );
   }
 
   if (!data || (!data.hls && data.urls.length === 0)) {
     return (
-      <div className="encoding">
+      <>{playerTitlebar}<div className={isOffline ? "encoding offline-player-stage" : "encoding"}>
         <div>
           <h1 style={{ textAlign: 'center' }}>Video işleniyor</h1>
           <p>
             Bu işlem biraz zaman alabilir. Lütfen daha sonra tekrar deneyiniz.
           </p>
         </div>
-      </div>
+      </div></>
     );
   }
 
-  const showOfflineNav = isOffline && offlineNav;
-
   return (
     <>
-      {/* INTENTIONAL `any` casts below — offline player has no preload bridge.
-          See OPEN-SOURCE-AUDIT.md "Intentional Bypasses §2". */}
-      {isOffline && (
-        <div className="offline-header">
-          <button
-            className="offline-back-btn"
-            aria-label="Kutuphaneye don"
-            onClick={() => (window as any).animecix?.showLibrary?.()}
-          >
-            <svg viewBox="0 0 24 24" fill="currentColor" width="22" height="22">
-              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
-            </svg>
-          </button>
-          {offlineNav && (
-            <span className="offline-episode-info">
-              {offlineNav.episodeTitle}
-              {offlineNav.seasonNumber && offlineNav.episodeNumber &&
-                ` — S${offlineNav.seasonNumber}E${offlineNav.episodeNumber}`}
-            </span>
-          )}
-          {showOfflineNav && (offlineNav.prevEpisodeId || offlineNav.nextEpisodeId) && (
-            <div className="offline-nav">
-              {offlineNav.prevEpisodeId && (
-                <button
-                  className="offline-nav-btn"
-                  aria-label="Onceki bolum"
-                  onClick={() => (window as any).animecix?.playOfflineEpisode?.(offlineNav.prevEpisodeId)}
-                >
-                  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-                    <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-                  </svg>
-                </button>
-              )}
-              {offlineNav.nextEpisodeId && (
-                <button
-                  className="offline-nav-btn"
-                  aria-label="Sonraki bolum"
-                  onClick={() => (window as any).animecix?.playOfflineEpisode?.(offlineNav.nextEpisodeId)}
-                >
-                  <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
-                    <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-                  </svg>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {playerTitlebar}
 
       <MediaPlayer
         ref={playerRef}
         src={sources as never}
-        autoPlay
         playsInline
         crossOrigin={isOffline ? undefined : 'anonymous'}
         storage={playerStorage}
@@ -498,8 +483,7 @@ export function EmbedPlayer() {
         onFullscreenChange={(isFullscreen: boolean) => {
           postToParent(isFullscreen ? 'enterFullscreen' : 'exitFullscreen');
         }}
-        style={{ height: '100vh' }}
-        className={`${hasOutput ? 'enhancement-active' : ''} ${liveState.enabled ? 'live-mode' : ''}`}
+        className={`player-stage ${isOffline ? 'offline-player-stage' : ''} ${hasOutput ? 'enhancement-active' : ''} ${liveState.enabled ? 'live-mode' : ''}`}
       >
         <MediaProvider>
           {tracks.map((track, i) => (
@@ -543,16 +527,19 @@ export function EmbedPlayer() {
               </>
             ),
             afterSettingsMenu: (
-              <EnhancementPanel
-                preset={preset}
-                onPresetChange={setPreset}
-                filters={filters}
-                onFiltersChange={setFilters}
-                stats={stats}
-                isActive={isActive}
-                panelOpen={panelOpen}
-                onPanelToggle={() => setPanelOpen(!panelOpen)}
-              />
+              <>
+                <EpisodeBar video={data} offline={offlineNav} beforeNavigate={savePosition} />
+                <EnhancementPanel
+                  preset={preset}
+                  onPresetChange={setPreset}
+                  filters={filters}
+                  onFiltersChange={setFilters}
+                  stats={stats}
+                  isActive={isActive}
+                  panelOpen={panelOpen}
+                  onPanelToggle={() => setPanelOpen(!panelOpen)}
+                />
+              </>
             ),
           }}
         />

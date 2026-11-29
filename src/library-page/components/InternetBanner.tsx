@@ -11,11 +11,11 @@ export function InternetBanner({ onGoToWebsite }: Props) {
     <div style={{
       position: 'fixed', top: 56,
       left: 0, right: 0, zIndex: 1000,
-      height: 48, background: '#1f2937',
+      height: 48, background: 'var(--ui-surface)',
       borderBottom: '1px solid rgba(255,255,255,0.08)',
       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
       paddingLeft: isMac ? 80 : 16, paddingRight: 16,
-      color: '#e5e7eb',
+      color: 'var(--ui-text)',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

@@ -6,6 +6,7 @@ import { CacheEvictor } from '../cache/CacheEvictor';
 import fs from 'node:fs';
 import path from 'node:path';
 import { downloadPoster } from '../library/library.ipc';
+import log from 'electron-log';
 
 export function registerDownloadIpc(
   mainWindow: BrowserWindow,
@@ -16,6 +17,18 @@ export function registerDownloadIpc(
   downloadsDir: string,
   cacheDir: string
 ): void {
+  const speedLimitKey = 'downloadSpeedLimit';
+  const validLimit = (value: number) =>
+    Number.isSafeInteger(value) && (value === 0 || (value >= 128 * 1024 && value <= 1024 ** 3));
+  const savedLimit = Number(storage.getSetting(speedLimitKey));
+  if (validLimit(savedLimit)) queue.setSpeedLimit(savedLimit);
+  ipcMain.handle('download:getSpeedLimit', () => queue.getSpeedLimit());
+  ipcMain.handle('download:setSpeedLimit', (_event, value: number) => {
+    if (!validLimit(value)) throw new Error('Invalid download speed limit');
+    storage.setSetting(speedLimitKey, String(value));
+    queue.setSpeedLimit(value);
+  });
+
   // --- Download control ---
   ipcMain.handle('download:start', async (_event, episodeId: string, url: string, title: string, subUrls: { language: string; url: string }[], metadata?: { animeTitle: string; seasonNumber?: string; episodeNumber?: string; translator?: string; posterUrl?: string; }) => {
     // Validate URL scheme — only https allowed per T-03-13
@@ -59,6 +72,10 @@ export function registerDownloadIpc(
   ipcMain.handle('download:resume', async (_event, id: string) => queue.resume(id));
   ipcMain.handle('download:cancel', async (_event, id: string) => queue.cancel(id));
   ipcMain.handle('download:getQueue', async () => queue.getQueue());
+
+  queue.on('downloadFailed', ({ id, error }: { id: string; error: Error }) => {
+    log.warn('[downloads] Download failed:', id, error.message);
+  });
 
   // --- Forward progress events to renderer ---
   queue.on('progress', (progress) => {

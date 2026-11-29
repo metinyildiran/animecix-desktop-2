@@ -1,0 +1,14 @@
+:root {
+  color-scheme: dark;
+  --ui-background: #101214;
+  --ui-surface: #191c20;
+  --ui-panel: #202429;
+  --ui-border: #ffffff1c;
+  --ui-text: #eff2f4;
+  --ui-muted: #a0a9b2;
+  --ui-accent: #84c0ff;
+  --ui-action: #e5f1fc;
+  --ui-action-text: #102032;
+  --ui-radius: 12px;
+  --ui-page-background: radial-gradient(ellipse at 85% 0%, #152733, transparent 42%), var(--ui-background);
+}

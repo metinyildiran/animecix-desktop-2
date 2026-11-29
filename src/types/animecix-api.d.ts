@@ -7,6 +7,7 @@ export interface DownloadProgress {
   id: string;
   episodeId: string;
   title: string;
+  animeTitle?: string;
   status: 'queued' | 'downloading' | 'paused' | 'completed' | 'failed';
   progressPercent: number;
   speedBps: number;
@@ -137,6 +138,8 @@ export interface AnimecixAPI {
   pauseDownload: (id: string) => Promise<void>;
   resumeDownload: (id: string) => Promise<void>;
   cancelDownload: (id: string) => Promise<void>;
+  getDownloadSpeedLimit: () => Promise<number>;
+  setDownloadSpeedLimit: (bytesPerSecond: number) => Promise<void>;
   getDownloadQueue: () => Promise<DownloadProgress[]>;
   onDownloadProgress: (cb: (item: DownloadProgress) => void) => () => void;
   onDownloadComplete: (cb: (item: { id: string; episodeId: string; title: string }) => void) => () => void;
@@ -163,6 +166,7 @@ export interface AnimecixAPI {
   showDownloads: () => Promise<void>;
   reportLibraryProgress: (episodeId: string, currentTime: number, duration: number) => Promise<void>;
   hideLibrary: () => Promise<void>;
+  continueLibraryAnime: (animeTitle: string) => Promise<void>;
   playOfflineEpisode: (episodeId: string) => Promise<void>;
 
   // --- Push notifications (Phase 9) ---

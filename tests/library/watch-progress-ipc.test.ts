@@ -17,9 +17,16 @@ describe('library progress IPC', () => {
   const webContents = { mainFrame: frame };
   const storage = {
     markLibraryEpisodeWatched: vi.fn(),
+    getSetting: vi.fn(),
+    setSetting: vi.fn(),
+    getEpisodeVideoPaths: vi.fn(() => ({ videoPath: 'episode.mp4', subPaths: '[]' })),
+    getLibraryEpisodes: vi.fn(() => [
+      { episodeId: 'episode-1', seasonNumber: '1', episodeNumber: '1', watched: false },
+      { episodeId: 'episode-2', seasonNumber: '1', episodeNumber: '2', watched: false },
+    ]),
     getDownloadById: () => null,
     getCacheEntry: () => null,
-    getAnimeTitleForEpisode: () => null,
+    getAnimeTitleForEpisode: vi.fn<() => string | null>(() => null),
   };
   const manager = { deactivate: vi.fn(), show: vi.fn(), hide: vi.fn() };
   const win = {
@@ -34,6 +41,8 @@ describe('library progress IPC', () => {
   beforeEach(async () => {
     handlers.clear();
     vi.clearAllMocks();
+    storage.getAnimeTitleForEpisode.mockReturnValue(null);
+    storage.getSetting.mockReturnValue(null);
     registerLibraryIpc(win as unknown as BrowserWindow, storage as unknown as StorageService,
       manager as unknown as LibraryManager, '');
     await handlers.get('library:playEpisode')!(event, 'episode-1');
@@ -67,5 +76,49 @@ describe('library progress IPC', () => {
     expect(storage.markLibraryEpisodeWatched).toHaveBeenCalledTimes(1);
     report('episode-2');
     expect(storage.markLibraryEpisodeWatched).toHaveBeenLastCalledWith('episode-2');
+  });
+
+  it('saves partial progress and resumes that episode from the anime card', async () => {
+    storage.getAnimeTitleForEpisode.mockReturnValue('Anime');
+    await handlers.get('library:playEpisode')!(event, 'episode-2');
+    report('episode-2', 225);
+    const saved = JSON.stringify({ episodeId: 'episode-2', currentTime: 225 });
+    expect(storage.setSetting).toHaveBeenCalledWith('library.resume:Anime', saved);
+    expect(storage.markLibraryEpisodeWatched).not.toHaveBeenCalled();
+    storage.getSetting.mockReturnValue(saved);
+    await handlers.get('library:continueAnime')!(event, 'Anime');
+    expect(await handlers.get('library:getOfflineVideoData')!()).toMatchObject({
+      video: { _id: 'episode-2' },
+      navigation: { resumeTime: 225 },
+    });
+  });
+
+  it('starts at the first playable episode without history', async () => {
+    await handlers.get('library:continueAnime')!(event, 'Anime');
+    expect(await handlers.get('library:getOfflineVideoData')!()).toMatchObject({
+      video: { _id: 'episode-1' },
+      navigation: { resumeTime: 0 },
+    });
+  });
+
+  it('keeps the latest offline episode after leaving the player and restores its position', async () => {
+    report('episode-1', 225);
+    await handlers.get('library:show')!(event);
+    expect(handlers.get('playback:getRecent')!(event)).toMatchObject({ episodeId: 'episode-1', time: 225 });
+    await handlers.get('playback:returnToRecent')!(event);
+    expect(await handlers.get('library:getOfflineVideoData')!()).toMatchObject({
+      video: { _id: 'episode-1' },
+      navigation: { resumeTime: 225 },
+    });
+  });
+
+  it('can reopen the latest episode at the saved position without autoplay', async () => {
+    report('episode-1', 225);
+    await handlers.get('library:show')!(event);
+    await handlers.get('playback:returnToRecent')!(event, 'open');
+    expect(await handlers.get('library:getOfflineVideoData')!()).toMatchObject({
+      video: { _id: 'episode-1' },
+      navigation: { resumeTime: 225, startPaused: true },
+    });
   });
 });

@@ -10,10 +10,10 @@
   align-items: center;
   gap: 8px;
   max-width: min(360px, calc(100vw - 28px));
-  background: rgba(10, 10, 10, 0.68);
+  background: var(--ui-panel);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
   padding: 10px 12px;
   animation: musicSlideIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   border: 1px solid rgba(255, 255, 255, 0.12);

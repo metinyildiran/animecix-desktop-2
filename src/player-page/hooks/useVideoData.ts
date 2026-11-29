@@ -24,6 +24,8 @@ export interface OfflineNavigation {
   episodeTitle: string;
   seasonNumber: string;
   episodeNumber: string;
+  resumeTime?: number;
+  startPaused?: boolean;
 }
 
 /**

@@ -28,6 +28,7 @@ export interface DownloadProgress {
   id: string;
   episodeId: string;
   title: string;
+  animeTitle?: string;
   status: DownloadStatus;
   progressPercent: number;
   speedBps: number;

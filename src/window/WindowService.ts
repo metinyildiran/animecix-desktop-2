@@ -14,7 +14,7 @@ const DEFAULT_SITE_URL = 'https://animecix.tv';
  * website's player-navbar component; the OS caption buttons are drawn into a
  * strip of exactly this height.
  */
-const PLAYER_NAVBAR_HEIGHT = 56;
+const WINDOW_TITLEBAR_HEIGHT = 56;
 
 function getSiteUrl(): string {
   const configuredUrl = import.meta.env.VITE_SITE_URL;
@@ -119,13 +119,9 @@ export function createWindow(storage: StorageService): BrowserWindow {
   } else {
     browserWindowOptions.titleBarStyle = 'hidden';
     browserWindowOptions.titleBarOverlay = {
-      color: '#1D1D1D',
-      symbolColor: '#ffffff',
-      // Matches the website masthead's height so the OS caption buttons sit
-      // centred within the bar rather than riding above its midline. The watch
-      // page's bar is the window's title bar now — it reserves the horizontal
-      // strip via env(titlebar-area-*), but the height has to be agreed here.
-      height: PLAYER_NAVBAR_HEIGHT,
+      color: '#111214',
+      symbolColor: '#b9c1ca',
+      height: WINDOW_TITLEBAR_HEIGHT,
     };
   }
 

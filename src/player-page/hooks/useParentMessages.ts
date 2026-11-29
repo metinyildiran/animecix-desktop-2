@@ -27,7 +27,8 @@ export function useParentMessages(
   onChangeSub?: (index: number) => void,
   onChangeVideo?: (id: string, vid?: string) => void,
   onInitVideoData?: (video: Video, meta: SkipMeta | null) => void,
-  liveMode?: LiveModeCallbacks
+  liveMode?: LiveModeCallbacks,
+  holdPlayback?: React.RefObject<boolean>
 ) {
   const pingRef = useRef(false);
   const pongRef = useRef(false);
@@ -45,7 +46,14 @@ export function useParentMessages(
       const data = event.data;
       const player = playerRef.current;
 
-      if (data.action === 'pong') {
+      if (!data || event.source !== window.parent) return;
+      if (data.action === 'animecix:focusPlayback') {
+        if (data.hold === true && holdPlayback) {
+          holdPlayback.current = true;
+          player?.pause();
+        }
+        player?.el?.focus({ preventScroll: true });
+      } else if (data.action === 'pong') {
         pongRef.current = true;
       } else if (data.action === 'seek' && player) {
         // The parent answers `getCurrentTime` with the saved resume position,
@@ -77,10 +85,10 @@ export function useParentMessages(
             target.currentTime = seekTime;
           }
           // Live and group-watch rely on a seek resuming playback too.
-          target.play().catch(() => {});
+          if (!holdPlayback?.current) target.play().catch(() => {});
         }, 1000);
       } else if (data.action === 'play' && player) {
-        player.play().catch(() => {});
+        if (!holdPlayback?.current) player.play().catch(() => {});
       } else if (data.action === 'pause' && player) {
         player.pause();
       } else if (data.action === 'toggle' && player) {
@@ -209,7 +217,7 @@ export function useParentMessages(
         pendingSeekRef.current = null;
       }
     };
-  }, [playerRef, onChangeSub, onChangeVideo, onInitVideoData, liveMode]);
+  }, [playerRef, onChangeSub, onChangeVideo, onInitVideoData, liveMode, holdPlayback]);
 
   return { navInfo };
 }

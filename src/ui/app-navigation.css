@@ -1,0 +1,42 @@
+#animecix-app-navigation {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(titlebar-area-height, 56px);
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  padding: 0 max(12px, calc(100vw - env(titlebar-area-width, 100vw))) 0 12px;
+  background: #111214;
+  border-bottom: 1px solid #ffffff12;
+  font: 13px system-ui, sans-serif;
+  -webkit-app-region: drag;
+}
+#animecix-app-navigation.mac { padding-left: 82px; }
+#animecix-app-navigation nav {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-app-region: no-drag;
+}
+#animecix-app-navigation button {
+  flex-shrink: 0;
+  appearance: none !important;
+  border: 0 !important;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: #b9c1ca !important;
+  background: transparent !important;
+  font: inherit;
+  cursor: pointer;
+}
+#animecix-app-navigation button:hover { background: #ffffff0c !important; color: #fff !important; }
+#animecix-app-navigation button[aria-current=page] { color: #84c0ff !important; background: #408ed025 !important; }
+#animecix-app-navigation button:focus-visible { outline: 2px solid #84c0ff; outline-offset: -2px; }
+#animecix-app-navigation [role=alert]:not(:empty) { color: #ffa6a6; margin-left: 12px; }
+html.animecix-hosted-navigation body { padding-top: env(titlebar-area-height, 56px) !important; }
+html.animecix-hosted-navigation #appMenu { display: none !important; }
+html.animecix-hosted-navigation material-navbar .navbar-container { -webkit-app-region: no-drag !important; }
+html.animecix-hosted-navigation:fullscreen #animecix-app-navigation { display: none; }

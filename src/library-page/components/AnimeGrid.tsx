@@ -7,7 +7,7 @@ interface Props {
   animes: LibraryAnime[];
   expandedAnime: string | null;
   onCardClick: (animeTitle: string) => void;
-  onDeleteEpisode: (episodeId: string, source: 'download' | 'cache') => void;
+  onDeleteEpisode: (episodeId: string, source: 'download' | 'cache') => Promise<void>;
 }
 
 export function AnimeGrid({ animes, expandedAnime, onCardClick, onDeleteEpisode }: Props) {

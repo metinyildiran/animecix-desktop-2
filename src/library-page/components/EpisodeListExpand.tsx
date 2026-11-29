@@ -4,7 +4,7 @@ import { EpisodeRow } from './EpisodeRow';
 
 interface Props {
   animeTitle: string;
-  onDeleteEpisode: (episodeId: string, source: 'download' | 'cache') => void;
+  onDeleteEpisode: (episodeId: string, source: 'download' | 'cache') => Promise<void>;
 }
 
 export function EpisodeListExpand({ animeTitle, onDeleteEpisode }: Props) {
@@ -39,8 +39,8 @@ export function EpisodeListExpand({ animeTitle, onDeleteEpisode }: Props) {
           </div>
         ) : (
           episodes.map((ep) => (
-            <EpisodeRow key={ep.episodeId} episode={ep} onDelete={(id) => {
-              onDeleteEpisode(id, ep.source);
+            <EpisodeRow key={ep.episodeId} episode={ep} onDelete={async (id) => {
+              await onDeleteEpisode(id, ep.source);
               refresh();
             }} />
           ))

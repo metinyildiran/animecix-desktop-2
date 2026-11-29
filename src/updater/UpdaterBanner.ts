@@ -14,18 +14,20 @@ import path from 'node:path';
 import log from 'electron-log';
 import { UPDATER_CHANNELS } from '../types/updater.js';
 import type { UpdaterService } from './UpdaterService.js';
+import desktopTheme from '../ui/theme.css?raw';
 
 const BANNER_HEIGHT = 64;
 
 const BANNER_HTML = `<!doctype html>
 <html><head><meta charset="utf-8"><style>
-html,body{margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#f9fafb;height:100%;overflow:hidden}
-.banner{display:flex;align-items:center;gap:12px;padding:0 16px;height:100%;border-top:1px solid #1f2937}
-.msg{flex:1;font-size:14px;font-weight:500;color:#e5e7eb}
-button{padding:8px 14px;border:0;border-radius:4px;cursor:pointer;font-size:13px;font-weight:500}
+ ${desktopTheme}
+html,body{margin:0;padding:0;font-family:system-ui,-apple-system,sans-serif;background:var(--ui-surface);color:var(--ui-text);height:100%;overflow:hidden}
+.banner{display:flex;align-items:center;gap:12px;padding:0 16px;height:100%;border-top:1px solid var(--ui-border);box-sizing:border-box}
+.msg{flex:1;font-size:14px;font-weight:500}
+button{padding:8px 14px;border:0;border-radius:8px;cursor:pointer;font-size:13px;font-weight:500}
 button:hover{filter:brightness(1.15)}
-.primary{background:#3b82f6;color:#fff}
-.secondary{background:transparent;color:#9ca3af;border:1px solid #374151}
+.primary{background:var(--ui-action);color:var(--ui-action-text)}
+.secondary{background:transparent;color:var(--ui-muted);border:1px solid var(--ui-border)}
 </style></head><body>
 <div class="banner"><span class="msg">Yeni sürüm hazır</span>
 <button class="primary" id="install">Şimdi yeniden başlat</button>

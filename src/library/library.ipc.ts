@@ -28,6 +28,8 @@ interface OfflineNavigation {
   episodeTitle: string;
   seasonNumber: string;
   episodeNumber: string;
+  resumeTime?: number;
+  startPaused?: boolean;
 }
 
 interface PendingOfflineData {
@@ -46,6 +48,45 @@ export function registerLibraryIpc(
 ): void {
   let playingEpisodeId: string | null = null;
   let playerUrl: string | null = null;
+  let pendingPlayerReturn: { url: string; hold: boolean } | null = null;
+  let recent: { title: string; detail: string; url?: string; episodeId?: string; time?: number; previous?: string; next?: string } | null = null;
+  const trustedTopFrame = (event: Electron.IpcMainInvokeEvent) =>
+    event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
+
+  ipcMain.handle('playback:getRecent', event => trustedTopFrame(event) ? recent : null);
+  ipcMain.handle('playback:rememberOnline', (event, title: string, detail: string, previous?: string, next?: string) => {
+    if (!trustedTopFrame(event) || typeof title !== 'string' || typeof detail !== 'string') return;
+    const url = new URL(event.senderFrame.url);
+    if (url.origin !== new URL(import.meta.env.VITE_SITE_URL).origin
+      && !(import.meta.env.DEV && url.origin === 'http://localhost:4200')) return;
+    const titlePrefix = /^\/titles\/\d+\//.exec(url.pathname)?.[0];
+    const episodeLink = (path?: string) => typeof path === 'string'
+      && titlePrefix && path.startsWith(titlePrefix)
+      && /^\/titles\/\d+\/season\/\d+\/episode\/\d+\/?$/.test(path)
+      ? new URL(path, url.origin).href : undefined;
+    recent = { title: title.slice(0, 200), detail: detail.slice(0, 100), url: url.href,
+      previous: episodeLink(previous), next: episodeLink(next) };
+  });
+  ipcMain.handle('playback:claimReturn', event => {
+    if (!trustedTopFrame(event) || !pendingPlayerReturn || event.senderFrame.url !== pendingPlayerReturn.url) return null;
+    const mode = { hold: pendingPlayerReturn.hold };
+    pendingPlayerReturn = null;
+    return mode;
+  });
+  ipcMain.handle('playback:returnToRecent', async (event, action: 'play' | 'open' | 'previous' | 'next' = 'play') => {
+    if (!trustedTopFrame(event) || !recent) return;
+    const sameEpisode = action === 'play' || action === 'open';
+    if (!sameEpisode && action !== 'next' && action !== 'previous') return;
+    const target = sameEpisode ? recent.episodeId ?? recent.url : recent[action];
+    if (!target) return;
+    if (recent.episodeId) {
+      await playEpisode(target, sameEpisode ? recent.time : 0, action === 'open');
+    } else {
+      pendingPlayerReturn = { url: target, hold: action === 'open' };
+      try { await mainWindow.loadURL(target); }
+      catch (error) { pendingPlayerReturn = null; throw error; }
+    }
+  });
 
   ipcMain.handle('library:progress', (event, episodeId: string, currentTime: number, duration: number) => {
     // Only the top-level player launched from this library may report progress.
@@ -54,8 +95,12 @@ export function registerLibraryIpc(
       || event.senderFrame?.url !== playerUrl
       || typeof episodeId !== 'string'
       || episodeId !== playingEpisodeId
-      || !isEpisodeWatched(currentTime, duration)) return;
-    storage.markLibraryEpisodeWatched(episodeId);
+      || !Number.isFinite(currentTime) || !Number.isFinite(duration)
+      || duration <= 0 || currentTime <= 0 || currentTime > duration + 1) return;
+    const animeTitle = storage.getAnimeTitleForEpisode(episodeId);
+    if (recent?.episodeId === episodeId) recent.time = currentTime;
+    if (animeTitle) storage.setSetting('library.resume:' + animeTitle, JSON.stringify({ episodeId, currentTime }));
+    if (isEpisodeWatched(currentTime, duration)) storage.markLibraryEpisodeWatched(episodeId);
   });
 
   ipcMain.handle('library:getAnimes', async () => {
@@ -91,7 +136,7 @@ export function registerLibraryIpc(
     return data;
   });
 
-  ipcMain.handle('library:playEpisode', async (_event, episodeId: string) => {
+  const playEpisode = async (episodeId: string, resumeTime = 0, startPaused = false) => {
     libraryManager.deactivate();
 
     // Step 2: Build offline video and subtitle URLs
@@ -164,8 +209,9 @@ export function registerLibraryIpc(
           translator: '',
         },
         skipMeta: null,
-        navigation: { prevEpisodeId, nextEpisodeId, episodeTitle, seasonNumber: seasonNum, episodeNumber: episodeNum },
+        navigation: { prevEpisodeId, nextEpisodeId, episodeTitle, seasonNumber: seasonNum, episodeNumber: episodeNum, resumeTime, startPaused },
       };
+      recent = { title: episodeTitle || 'Çevrimdışı oynatma', detail: episodeNum ? `Bölüm ${episodeNum}` : '', episodeId, time: resumeTime, previous: prevEpisodeId ?? undefined, next: nextEpisodeId ?? undefined };
       const { getPlayerBaseUrl } = await import('../player/tau-localhost');
       const base = getPlayerBaseUrl();
       playingEpisodeId = episodeId;
@@ -173,6 +219,24 @@ export function registerLibraryIpc(
       await mainWindow.loadURL(playerUrl);
       log.info(`[library] Playing offline episode: ${episodeId}`);
     }
+  };
+
+  ipcMain.handle('library:playEpisode', (_event, episodeId: string) => playEpisode(episodeId));
+  ipcMain.handle('library:continueAnime', async (_event, animeTitle: string) => {
+    if (typeof animeTitle !== 'string') return;
+    const episodes = storage.getLibraryEpisodes(animeTitle)
+      .filter(item => storage.getEpisodeVideoPaths(item.episodeId)
+        || storage.getDownloadById(item.episodeId)?.status === 'completed'
+        || storage.getCacheEntry(item.episodeId));
+    if (!episodes.length) throw new Error('No playable episodes');
+    let saved: { episodeId?: string; currentTime?: number } | null = null;
+    try { saved = JSON.parse(storage.getSetting('library.resume:' + animeTitle) ?? 'null'); }
+    catch { /* A damaged setting should not prevent playback. */ }
+    const previous = episodes.find(item => item.episodeId === saved?.episodeId);
+    const lastWatched = episodes.filter(item => item.watched)
+      .sort((a, b) => (b.watchedAt ?? 0) - (a.watchedAt ?? 0))[0];
+    const episode = previous ?? lastWatched ?? episodes[0];
+    await playEpisode(episode.episodeId, previous && Number.isFinite(saved?.currentTime) ? saved?.currentTime : 0);
   });
 }
 

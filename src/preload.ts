@@ -1,9 +1,13 @@
+import appNavigationCss from './ui/app-navigation.css?raw';
+import { mountAppNavigation } from './ui/app-navigation';
+import desktopTheme from './ui/theme.css?raw';
+import { installPlaybackDock } from './player-page/playback-dock';
 // Preload script — implements contextBridge.exposeInMainWorld('animecix', ...)
 // This is the ONLY communication channel between renderer (animecix.tv) and main process.
 // ipcRenderer is never exposed directly — all calls are wrapped per AnimecixAPI contract.
 // See: animecix-v2/src/types/animecix-api.d.ts
 
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import type { AnimecixAPI, DownloadProgress, PushNotification } from './types/animecix-api';
 import { PUSH_CHANNELS } from './notifications/push.types';
 import { UPDATER_CHANNELS } from './types/updater.js';
@@ -19,6 +23,8 @@ function appendPlayerCacheBust(pathname: string, search: string): string {
   const separator = search ? '&' : '?';
   return `${pathAndSearch}${separator}desktopPlayerBuild=${Date.now()}`;
 }
+
+let currentEpisode: Parameters<AnimecixAPI['updateEpisode']>[0] | undefined;
 
 const api: AnimecixAPI = {
   // Window controls
@@ -98,7 +104,10 @@ const api: AnimecixAPI = {
   // Called by animecix.tv website on episode change.
   // animecix.tv already sends 'updateCurrent' IPC; episode:update is the richer channel
   // for Discord RPC carrying title, season, episode, translator, and posterUrl.
-  updateEpisode: (data) => ipcRenderer.send('episode:update', data),
+  updateEpisode: (data) => {
+    currentEpisode = data;
+    ipcRenderer.send('episode:update', data);
+  },
 
   // Play state for Discord RPC — called by animecix.tv when it receives currentTime
   // postMessage from the player iframe (currentTime includes isPlaying every 5s)
@@ -113,6 +122,8 @@ const api: AnimecixAPI = {
   pauseDownload: (id: string) => ipcRenderer.invoke('download:pause', id),
   resumeDownload: (id: string) => ipcRenderer.invoke('download:resume', id),
   cancelDownload: (id: string) => ipcRenderer.invoke('download:cancel', id),
+  getDownloadSpeedLimit: () => ipcRenderer.invoke('download:getSpeedLimit'),
+  setDownloadSpeedLimit: (value) => ipcRenderer.invoke('download:setSpeedLimit', value),
   getDownloadQueue: () => ipcRenderer.invoke('download:getQueue'),
   onDownloadProgress: (cb: (item: DownloadProgress) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, item: DownloadProgress) => cb(item);
@@ -145,6 +156,7 @@ const api: AnimecixAPI = {
   reportLibraryProgress: (episodeId: string, currentTime: number, duration: number) =>
     ipcRenderer.invoke('library:progress', episodeId, currentTime, duration),
   hideLibrary: () => ipcRenderer.invoke('library:hide'),
+  continueLibraryAnime: (title) => ipcRenderer.invoke('library:continueAnime', title),
   playOfflineEpisode: (episodeId: string) => ipcRenderer.invoke('library:playEpisode', episodeId),
   getOfflineVideoData: () => ipcRenderer.invoke('library:getOfflineVideoData'),
 
@@ -197,4 +209,61 @@ if (location.origin === new URL(import.meta.env.VITE_SITE_URL).origin
     event.stopImmediatePropagation();
     void api.showDownloads();
   }, true);
+}
+
+if (window === window.top && (location.origin === new URL(import.meta.env.VITE_SITE_URL).origin
+  || (import.meta.env.DEV && location.origin === 'http://localhost:4200'))) {
+  window.addEventListener('message', async (event) => {
+    if (!['animecix:episode-list', 'animecix:select-episode'].includes(event.data?.action)) return;
+    const frame = Array.from(document.querySelectorAll('iframe')).find(item => item.contentWindow === event.source);
+    if (!frame) return;
+    const playerUrl = new URL(frame.src, location.href);
+    const localPlayer = (playerUrl.protocol === 'tau-player:' && playerUrl.hostname === 'bundle')
+      || (playerUrl.protocol === 'http:' && playerUrl.hostname === 'tau-player.localhost');
+    if (!localPlayer || event.origin !== playerUrl.origin) return;
+
+    const currentPath = location.pathname;
+    const titlePath = /^\/titles\/(\d+)(?:\/|$)/.exec(currentPath);
+    const title = currentEpisode && (!titlePath || !currentEpisode.titleId || String(currentEpisode.titleId) === titlePath[1])
+      ? currentEpisode.title : document.title;
+    const episodes = new Map<string, { key: string; season: string; number: string; label: string }>();
+    if (titlePath) {
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+        if (link.origin !== location.origin) continue;
+        const match = /^\/titles\/(\d+)\/season\/(\d+)\/episode\/(\d+)\/?$/.exec(link.pathname);
+        if (match?.[1] !== titlePath[1]) continue;
+        const [, , season, number] = match;
+        episodes.set(link.pathname, { key: link.pathname, season, number, label: link.textContent?.trim() || '' });
+      }
+    }
+    if (event.data.action === 'animecix:select-episode') {
+      if (episodes.has(event.data.key)) location.assign(event.data.key);
+      return;
+    }
+
+    const local = await api.getLibraryEpisodes(title).catch(() => []);
+    if (location.pathname !== currentPath) return;
+    frame.contentWindow?.postMessage({
+      action: 'animecix:episode-list-result',
+      title,
+      episodes: Array.from(episodes.values(), episode => {
+        const saved = local.find(item => Number(item.seasonNumber) === Number(episode.season)
+          && Number(item.episodeNumber) === Number(episode.number));
+        return { ...episode, downloaded: saved?.source === 'download', watched: !!saved?.watched };
+      }),
+    }, playerUrl.protocol === 'tau-player:' ? '*' : event.origin);
+  });
+}
+
+if (window === window.top) {
+  const isOnlinePage = location.origin === new URL(import.meta.env.VITE_SITE_URL).origin
+    || (import.meta.env.DEV && location.origin === 'http://localhost:4200');
+  const isLibraryPage = location.protocol === 'animecix-library:' && location.hostname === 'bundle';
+  if (isOnlinePage || isLibraryPage) {
+    window.addEventListener('DOMContentLoaded', () => {
+      webFrame.insertCSS(appNavigationCss, { cssOrigin: 'user' });
+      mountAppNavigation(api, isOnlinePage);
+      installPlaybackDock(ipcRenderer, isOnlinePage, () => currentEpisode, desktopTheme);
+    }, { once: true });
+  }
 }

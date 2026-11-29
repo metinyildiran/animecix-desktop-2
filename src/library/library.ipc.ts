@@ -49,7 +49,32 @@ export function registerLibraryIpc(
   let playingEpisodeId: string | null = null;
   let playerUrl: string | null = null;
   let pendingPlayerReturn: { url: string; hold: boolean } | null = null;
-  let recent: { title: string; detail: string; url?: string; episodeId?: string; time?: number; previous?: string; next?: string } | null = null;
+  type RecentPlayback = { title: string; detail: string; url?: string; episodeId?: string; time?: number; previous?: string; next?: string };
+  const recentKey = 'playback.recent';
+  let recent: RecentPlayback | null = null;
+  try {
+    const saved: RecentPlayback | null = JSON.parse(storage.getSetting(recentKey) ?? 'null');
+    if (saved && typeof saved.title === 'string' && typeof saved.detail === 'string') {
+      if (typeof saved.episodeId === 'string' && saved.episodeId) {
+        recent = saved;
+      } else if (typeof saved.url === 'string') {
+        const origin = new URL(import.meta.env.VITE_SITE_URL).origin;
+        const isSiteUrl = (url: string) => URL.canParse(url) && new URL(url).origin === origin;
+        if (isSiteUrl(saved.url)) {
+          recent = {
+            ...saved,
+            previous: saved.previous && isSiteUrl(saved.previous) ? saved.previous : undefined,
+            next: saved.next && isSiteUrl(saved.next) ? saved.next : undefined,
+          };
+        }
+      }
+    }
+  } catch { /* A corrupt setting should not prevent startup. */ }
+
+  const remember = (entry: RecentPlayback) => {
+    recent = entry;
+    storage.setSetting(recentKey, JSON.stringify(entry));
+  };
   const trustedTopFrame = (event: Electron.IpcMainInvokeEvent) =>
     event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
 
@@ -64,8 +89,8 @@ export function registerLibraryIpc(
       && titlePrefix && path.startsWith(titlePrefix)
       && /^\/titles\/\d+\/season\/\d+\/episode\/\d+\/?$/.test(path)
       ? new URL(path, url.origin).href : undefined;
-    recent = { title: title.slice(0, 200), detail: detail.slice(0, 100), url: url.href,
-      previous: episodeLink(previous), next: episodeLink(next) };
+    remember({ title: title.slice(0, 200), detail: detail.slice(0, 100), url: url.href,
+      previous: episodeLink(previous), next: episodeLink(next) });
   });
   ipcMain.handle('playback:claimReturn', event => {
     if (!trustedTopFrame(event) || !pendingPlayerReturn || event.senderFrame.url !== pendingPlayerReturn.url) return null;
@@ -98,7 +123,7 @@ export function registerLibraryIpc(
       || !Number.isFinite(currentTime) || !Number.isFinite(duration)
       || duration <= 0 || currentTime <= 0 || currentTime > duration + 1) return;
     const animeTitle = storage.getAnimeTitleForEpisode(episodeId);
-    if (recent?.episodeId === episodeId) recent.time = currentTime;
+    if (recent?.episodeId === episodeId) remember({ ...recent, time: currentTime });
     if (animeTitle) storage.setSetting('library.resume:' + animeTitle, JSON.stringify({ episodeId, currentTime }));
     if (isEpisodeWatched(currentTime, duration)) storage.markLibraryEpisodeWatched(episodeId);
   });
@@ -211,7 +236,7 @@ export function registerLibraryIpc(
         skipMeta: null,
         navigation: { prevEpisodeId, nextEpisodeId, episodeTitle, seasonNumber: seasonNum, episodeNumber: episodeNum, resumeTime, startPaused },
       };
-      recent = { title: episodeTitle || 'Çevrimdışı oynatma', detail: episodeNum ? `Bölüm ${episodeNum}` : '', episodeId, time: resumeTime, previous: prevEpisodeId ?? undefined, next: nextEpisodeId ?? undefined };
+      remember({ title: episodeTitle || 'Çevrimdışı oynatma', detail: episodeNum ? `Bölüm ${episodeNum}` : '', episodeId, time: resumeTime, previous: prevEpisodeId ?? undefined, next: nextEpisodeId ?? undefined });
       const { getPlayerBaseUrl } = await import('../player/tau-localhost');
       const base = getPlayerBaseUrl();
       playingEpisodeId = episodeId;

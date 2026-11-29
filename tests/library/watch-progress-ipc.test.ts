@@ -121,4 +121,14 @@ describe('library progress IPC', () => {
       navigation: { resumeTime: 225, startPaused: true },
     });
   });
+
+  it('restores the mini player after the app starts again', () => {
+    report('episode-1', 225);
+    const saved = storage.setSetting.mock.calls.filter(([key]) => key === 'playback.recent').at(-1)?.[1];
+    expect(saved).toBeDefined();
+    storage.getSetting.mockReturnValue(saved);
+    registerLibraryIpc(win as unknown as BrowserWindow, storage as unknown as StorageService,
+      manager as unknown as LibraryManager, '');
+    expect(handlers.get('playback:getRecent')!(event)).toMatchObject({ episodeId: 'episode-1', time: 225 });
+  });
 });

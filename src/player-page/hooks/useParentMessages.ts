@@ -33,6 +33,7 @@ export function useParentMessages(
   const pingRef = useRef(false);
   const pongRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
+  const [onlineTitle, setOnlineTitle] = useState('');
   const [navInfo, setNavInfo] = useState<{ hasNext: boolean; hasPrev: boolean } | null>(null);
 
   useEffect(() => {
@@ -47,7 +48,9 @@ export function useParentMessages(
       const player = playerRef.current;
 
       if (!data || event.source !== window.parent) return;
-      if (data.action === 'animecix:focusPlayback') {
+      if (data.action === 'animecix:episode-list-result' && typeof data.title === 'string') {
+        setOnlineTitle(data.title);
+      } else if (data.action === 'animecix:focusPlayback') {
         if (data.hold === true && holdPlayback) {
           holdPlayback.current = true;
           player?.pause();
@@ -219,5 +222,5 @@ export function useParentMessages(
     };
   }, [playerRef, onChangeSub, onChangeVideo, onInitVideoData, liveMode, holdPlayback]);
 
-  return { navInfo };
+  return { navInfo, onlineTitle };
 }

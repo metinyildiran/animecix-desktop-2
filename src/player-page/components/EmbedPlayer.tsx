@@ -265,7 +265,7 @@ export function EmbedPlayer() {
   );
 
   // Parent message handler
-  const { navInfo } = useParentMessages(
+  const { navInfo, onlineTitle } = useParentMessages(
     playerRef,
     changeSub,
     changeVideo,
@@ -412,6 +412,27 @@ export function EmbedPlayer() {
     postToParent('pause');
   }
 
+  const season = offlineNav?.seasonNumber || data?.season_number;
+  const episode = offlineNav?.episodeNumber || data?.episode_number;
+  const playerTitle = [
+    offlineNav?.episodeTitle || onlineTitle,
+    season && ('Sezon ' + season),
+    episode && ('Bölüm ' + episode),
+  ].filter(Boolean).join(' · ');
+
+  const episodeButton = (direction: 'prev' | 'next') => {
+    const previous = direction === 'prev';
+    const target = previous ? offlineNav?.prevEpisodeId : offlineNav?.nextEpisodeId;
+    if (isOffline ? !target : !(previous ? navInfo?.hasPrev : navInfo?.hasNext)) return undefined;
+    return <NavigationButtons direction={direction} onNavigate={() => {
+      if (target) {
+        void savePosition().then(() => window.animecix?.playOfflineEpisode(target)).catch(console.error);
+      } else {
+        postToParent(direction);
+      }
+    }} />;
+  };
+
   const playerTitlebar = isOffline && (
     <header className={`offline-header${navigator.platform.startsWith('Mac') ? ' mac' : ''}`}>
       <button
@@ -424,7 +445,7 @@ export function EmbedPlayer() {
           <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
         </svg>
       </button>
-      {offlineNav?.episodeTitle && <span>{offlineNav.episodeTitle}</span>}
+      {playerTitle && <span>{playerTitle}</span>}
     </header>
   );
 
@@ -459,6 +480,7 @@ export function EmbedPlayer() {
 
       <MediaPlayer
         ref={playerRef}
+        title={playerTitle}
         src={sources as never}
         playsInline
         crossOrigin={isOffline ? undefined : 'anonymous'}
@@ -517,6 +539,9 @@ export function EmbedPlayer() {
           thumbnails={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
           playbackRates={PLAYBACK_RATES}
           slots={{
+            topControlsGroupStart: !isOffline && playerTitle ? <span className="online-player-title">{playerTitle}</span> : undefined,
+            beforePlayButton: episodeButton('prev'),
+            afterPlayButton: episodeButton('next'),
             settingsMenuItemsStart: <FlatSettingsMenu />,
             settingsMenuItemsEnd: (
               <>
@@ -545,12 +570,6 @@ export function EmbedPlayer() {
         />
         <SkipButton meta={meta} />
         <MusicInfo meta={meta} />
-        {navInfo && (
-          <NavigationButtons
-            hasNext={navInfo.hasNext}
-            hasPrev={navInfo.hasPrev}
-          />
-        )}
       </MediaPlayer>
 
       <canvas

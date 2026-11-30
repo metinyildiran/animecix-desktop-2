@@ -359,60 +359,6 @@
   transform: translateY(0);
 }
 
-/* Navigation buttons (prev/next episode) - only visible when controls are shown */
-.nav-btn {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 999999;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(10, 10, 10, 0.58);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: white;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 50%;
-  width: 48px;
-  height: 48px;
-  cursor: pointer;
-  transition: background-color 0.2s, opacity 0.3s, transform 0.2s;
-  opacity: 0;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.38);
-}
-
-[data-controls] .nav-btn {
-  opacity: 0.7;
-}
-
-[data-controls] .nav-btn:hover {
-  background-color: rgba(255, 255, 255, 0.18);
-  opacity: 1;
-  transform: translateY(-50%) scale(1.04);
-}
-
-.nav-btn-prev {
-  left: 25%;
-}
-
-.nav-btn-next {
-  right: 25%;
-}
-
-@media (min-width: 768px) {
-  .nav-btn {
-    width: 60px;
-    height: 60px;
-  }
-
-  .nav-btn svg {
-    width: 32px;
-    height: 32px;
-  }
-}
-
 /* Enhancement container + dynamically created canvas */
 .enhancement-container {
   position: absolute;
@@ -447,7 +393,24 @@
 }
 
 /* The desktop title bar occupies its own row above the video. */
-.player-stage { height: 100dvh; }
+.player-stage[data-media-player] {
+  display: flex;
+  height: 100dvh;
+  aspect-ratio: auto;
+  overflow: hidden;
+  background: #000;
+}
+
+.player-stage [data-media-provider],
+.player-stage [data-media-provider] video {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.player-stage [data-media-provider] video {
+  object-fit: contain;
+}
 .offline-player-stage,
 .offline-player-stage[data-media-player] {
   position: fixed;
@@ -464,7 +427,6 @@
   height: 100%;
   max-height: none;
 }
-.offline-player-stage video { object-fit: contain; }
 .offline-header {
   box-sizing: border-box;
   position: relative;
@@ -604,14 +566,6 @@
     font-size: 13px;
   }
 
-  .nav-btn-prev {
-    left: 14px;
-  }
-
-  .nav-btn-next {
-    right: 14px;
-  }
-
 }
 
 /* ── Frame interpolation compact switch (settings menu) ────────────── */
@@ -689,3 +643,23 @@
 .episode-queue li button { width: 100%; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .episode-queue button[aria-current=true] { background: #84c0ff20; color: var(--ui-accent); }
 .episode-flags { display: flex; gap: 10px; color: var(--ui-accent); }
+
+.online-player-title {
+  min-width: 0;
+  margin-inline: 12px;
+  overflow: hidden;
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reserve the default 45px of layout space without expanding the hit area. */
+.player-stage .vds-time-slider {
+  --media-slider-height: var(--media-slider-track-height, 5px);
+  --media-slider-focused-track-height: var(--media-slider-height);
+  --media-slider-thumb-size: var(--media-slider-height);
+  --media-slider-focused-thumb-size: var(--media-slider-height);
+  margin-block: calc((45px - var(--media-slider-height)) / 2);
+}

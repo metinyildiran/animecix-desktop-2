@@ -13,7 +13,7 @@ if errorlevel 1 goto :error
 
 echo [3/3] Creating Windows installer with Node 22...
 rem Node 24.16.0 exits prematurely while extracting Electron on this machine.
-call npx --yes --package=node@22 node node_modules/@electron-forge/cli/dist/electron-forge.js make --platform=win32 --arch=x64
+pwsh -NoProfile -File "%~dp0make-windows-installer.ps1"
 if errorlevel 1 goto :error
 
 echo.

@@ -64,6 +64,7 @@ function stagedResourcesDir(buildPath: string, platform: string): string {
 
 const config: ForgeConfig = {
   packagerConfig: {
+    electronZipDir: process.env.ANIMECIX_ELECTRON_ZIP_DIR,
     appBundleId: 'com.onmuapps.animecix',              // D-26
     executableName: 'AnimeciX',                         // Linux makers need this to find the binary
     asar: true,
@@ -163,6 +164,7 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   makers: [
     new MakerSquirrel({
+      vendorDirectory: process.env.ANIMECIX_SQUIRREL_VENDOR_DIR,
       name: 'AnimeciX',                                 // D-27 — installer name
       setupIcon: 'assets/icon.ico',
       iconUrl: 'https://raw.githubusercontent.com/CaptainSP/animecix-desktop-2/main/assets/icon.ico',

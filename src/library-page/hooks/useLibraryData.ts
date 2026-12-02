@@ -1,17 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
-import type { LibraryAnime, LibraryEpisode } from '../types';
+import type { LibraryGroup } from '../types';
 
 export function useLibraryData() {
-  const [animes, setAnimes] = useState<LibraryAnime[]>([]);
+  const [groups, setGroups] = useState<LibraryGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async (showLoading = true) => {
-    if (showLoading) setLoading(true);
+  const refresh = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
-      const result = await window.animecix?.getLibraryAnimes();
-      setAnimes(result ?? []);
+      const result = await window.animecix?.getLibraryGroups();
+      setGroups(result ?? []);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -21,30 +21,18 @@ export function useLibraryData() {
 
   useEffect(() => {
     void refresh();
+    // The overlay stays mounted between openings; refetch when it is shown
+    // again so progress from the last offline session is reflected.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, [refresh]);
 
-  return { animes, loading, error, refresh };
-}
-
-export function useEpisodeData(animeTitle: string | null) {
-  const [episodes, setEpisodes] = useState<LibraryEpisode[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const fetchEpisodes = useCallback(() => {
-    if (!animeTitle) {
-      setEpisodes([]);
-      return;
-    }
-    setLoading(true);
-    window.animecix?.getLibraryEpisodes(animeTitle)
-      .then((result) => setEpisodes(result ?? []))
-      .catch(() => setEpisodes([]))
-      .finally(() => setLoading(false));
-  }, [animeTitle]);
-
-  useEffect(() => {
-    fetchEpisodes();
-  }, [fetchEpisodes]);
-
-  return { episodes, loading, refresh: fetchEpisodes };
+  return { groups, loading, error, refresh };
 }

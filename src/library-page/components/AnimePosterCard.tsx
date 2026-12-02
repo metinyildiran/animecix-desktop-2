@@ -1,24 +1,30 @@
 import React, { useState } from 'react';
-import type { LibraryAnime } from '../types';
+import type { LibraryGroup } from '../types';
 
 interface Props {
-  anime: LibraryAnime;
+  group: LibraryGroup;
   isExpanded: boolean;
   onClick: () => void;
 }
 
-export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
+export function AnimePosterCard({ group, isExpanded, onClick }: Props) {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const continueAnime = async () => {
     setBusy(true);
     setError(false);
-    try { await window.animecix?.continueLibraryAnime(anime.animeTitle); }
+    try {
+      if (group.nextIsResume && group.nextEpisodeId) {
+        await window.animecix?.playOfflineEpisode(group.nextEpisodeId);
+      } else {
+        await window.animecix?.continueLibraryAnime(group.animeTitle);
+      }
+    }
     catch { setError(true); }
     finally { setBusy(false); }
   };
-  const posterUrl = anime.posterPath
-    ? `animecix-library://posters/${anime.posterPath.split(/[/\\]/).pop() ?? ''}`
+  const posterUrl = group.posterPath
+    ? `animecix-library://posters/${group.posterPath.split(/[/\\]/).pop() ?? ''}`
     : '';
 
   return (
@@ -43,7 +49,7 @@ export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
       {posterUrl ? (
         <img
           src={posterUrl}
-          alt={anime.animeTitle}
+          alt={group.animeTitle}
           loading="lazy"
           style={{
             width: '100%', height: '100%',
@@ -57,7 +63,7 @@ export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           color: 'var(--text-muted)', fontSize: 32,
         }}>
-          {anime.animeTitle.charAt(0)}
+          {group.animeTitle.charAt(0)}
         </div>
       )}
 
@@ -77,10 +83,44 @@ export function AnimePosterCard({ anime, isExpanded, onClick }: Props) {
         overflow: 'hidden', textOverflow: 'ellipsis',
         display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
       }}>
-        {anime.animeTitle}
+        {group.animeTitle}
       </div>
 
-      <button type="button" className="library-poster-open" aria-label={anime.animeTitle + ' bölümleri'} aria-expanded={isExpanded} onClick={onClick} />
+      {/* Watched / total chip */}
+      <div style={{
+        position: 'absolute', top: 8, right: 8,
+        fontSize: 12, fontWeight: 600, lineHeight: '1.4',
+        padding: '2px 6px', borderRadius: 4,
+        background: 'rgba(0,0,0,0.65)',
+        color: group.watchedCount === group.episodeCount ? '#4ade80' : '#f9fafb',
+      }}>
+        {group.watchedCount > 0 ? `${group.watchedCount}/${group.episodeCount} izlendi` : `${group.episodeCount} bölüm`}
+      </div>
+
+      {group.autoDownload && (
+        <div
+          title="Yeni bölümler otomatik indiriliyor"
+          style={{
+            position: 'absolute', top: 8, left: 8,
+            fontSize: 11, fontWeight: 700, lineHeight: '1.4',
+            padding: '2px 6px', borderRadius: 4,
+            background: 'var(--accent)', color: '#fff',
+          }}
+        >
+          OTO
+        </div>
+      )}
+
+      {/* Watched share of the downloaded episodes */}
+      {group.watchedCount > 0 && (
+        <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 3, background: 'rgba(255,255,255,0.15)' }}>
+          <div style={{
+            width: `${Math.round((group.watchedCount / Math.max(1, group.episodeCount)) * 100)}%`,
+            height: '100%', background: 'var(--accent)',
+          }} />
+        </div>
+      )}
+      <button type="button" className="library-poster-open" aria-label={group.animeTitle + ' bölümleri'} aria-expanded={isExpanded} onClick={onClick} />
       {error && <span className="library-poster-error" role="alert">Bölüm açılamadı.</span>}
       <button type="button" className="library-poster-continue" disabled={busy} onClick={() => void continueAnime()}>
         ▶ Devam et

@@ -5,18 +5,18 @@ import { AnimeGrid } from './AnimeGrid';
 import { EmptyState } from './EmptyState';
 
 export function LibraryApp() {
-  const { animes, loading, error, refresh } = useLibraryData();
+  const { groups, loading, error, refresh } = useLibraryData();
   const [searchQuery, setSearchQuery] = useState('');
-  const [expandedAnime, setExpandedAnime] = useState<string | null>(null);
+  const [expandedKey, setExpandedKey] = useState<string | null>(null);
 
-  const filteredAnimes = useMemo(() => {
-    if (!searchQuery.trim()) return animes;
+  const filteredGroups = useMemo(() => {
+    if (!searchQuery.trim()) return groups;
     const q = searchQuery.trim().toLocaleLowerCase('tr');
-    return animes.filter((a) => a.animeTitle.toLocaleLowerCase('tr').includes(q));
-  }, [animes, searchQuery]);
+    return groups.filter((g) => g.animeTitle.toLocaleLowerCase('tr').includes(q));
+  }, [groups, searchQuery]);
 
-  const handleCardClick = (animeTitle: string) => {
-    setExpandedAnime((prev) => (prev === animeTitle ? null : animeTitle));
+  const handleCardClick = (key: string) => {
+    setExpandedKey((prev) => (prev === key ? null : key));
   };
 
   const handleDeleteEpisode = async (episodeId: string, source: 'download' | 'cache') => {
@@ -25,7 +25,7 @@ export function LibraryApp() {
     } else {
       await window.animecix?.deleteCache(episodeId);
     }
-    await refresh(false);
+    await refresh(true);
   };
 
   return (
@@ -40,12 +40,12 @@ export function LibraryApp() {
             Kütüphane yüklenemedi.
             <div><button onClick={() => void refresh()}>Tekrar dene</button></div>
           </div>
-        ) : filteredAnimes.length === 0 ? (
+        ) : filteredGroups.length === 0 ? (
           <EmptyState hasSearch={searchQuery.length > 0} />
         ) : (
           <AnimeGrid
-            animes={filteredAnimes}
-            expandedAnime={expandedAnime}
+            groups={filteredGroups}
+            expandedKey={expandedKey}
             onCardClick={handleCardClick}
             onDeleteEpisode={handleDeleteEpisode}
           />

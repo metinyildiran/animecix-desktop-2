@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { DeleteConfirmation, TrashIcon } from './DeleteConfirmation';
-import type { LibraryEpisode } from '../types';
+import { episodeLabel, type LibraryGroupEpisode } from '../types';
 import { TypeBadge } from './TypeBadge';
 
 interface Props {
-  episode: LibraryEpisode;
+  episode: LibraryGroupEpisode;
   onDelete: (episodeId: string) => Promise<void>;
 }
 
@@ -23,9 +23,8 @@ export function EpisodeRow({ episode, onDelete }: Props) {
 
   const [confirming, setConfirming] = useState(false);
 
-  const label = episode.seasonNumber
-    ? `S${episode.seasonNumber}E${episode.episodeNumber}`
-    : `Bölüm ${episode.episodeNumber}`;
+  const label = episodeLabel(episode);
+  const watched = episode.state === 'watched';
 
   return (
     <div
@@ -44,9 +43,9 @@ export function EpisodeRow({ episode, onDelete }: Props) {
     >
       <TypeBadge source={episode.source} />
 
-      <span style={{ fontWeight: 600, fontSize: 14, minWidth: 70 }}>
+      <span style={{ fontWeight: 600, fontSize: 14, minWidth: 70, opacity: watched ? 0.6 : 1 }}>
         {label}
-        {episode.watched && (
+        {watched && (
           <svg
             role="img" aria-label="İzlendi"
             width="16" height="16" viewBox="0 0 24 24"
@@ -58,6 +57,18 @@ export function EpisodeRow({ episode, onDelete }: Props) {
           </svg>
         )}
       </span>
+
+      {episode.state === 'in_progress' && (
+        <span
+          title={`%${Math.round(episode.progress * 100)} izlendi`}
+          style={{ width: 56, height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.15)', overflow: 'hidden' }}
+        >
+          <span style={{ display: 'block', width: `${Math.round(episode.progress * 100)}%`, height: '100%', background: 'var(--accent)' }} />
+        </span>
+      )}
+      {episode.autoDownloaded && (
+        <span title="Otomatik indirildi" style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 700 }}>OTO</span>
+      )}
 
       <span style={{
         flex: 1, color: 'var(--text-muted)',
@@ -83,7 +94,7 @@ export function EpisodeRow({ episode, onDelete }: Props) {
           marginLeft: 8,
         }}
       >
-        İzle
+        {episode.state === 'in_progress' ? 'Devam et' : 'İzle'}
       </button>
 
       <button

@@ -44,6 +44,7 @@ describe('library watched persistence', () => {
     storage.close();
     storage = new StorageService();
     expect(storage.getLibraryEpisodes(episode.animeTitle)[0]).toMatchObject({ watched: true, translator: 'Updated' });
+    expect(storage.getLibraryRows()[0]).toMatchObject({ watched: true, translator: 'Updated' });
   });
 
   it('does not create watched history for an unknown episode', () => {

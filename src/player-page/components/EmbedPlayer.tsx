@@ -1,5 +1,5 @@
 import { EpisodeBar } from './EpisodeBar';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaPlayer,
   MediaProvider,
@@ -15,7 +15,6 @@ import {
 } from '@vidstack/react/player/layouts/default';
 
 import { turkishTranslations } from './translations';
-import { SkipButton } from './SkipButton';
 import { MusicInfo } from './MusicInfo';
 import { NavigationButtons } from './NavigationButtons';
 import { EnhancementPanel } from './EnhancementPanel';
@@ -35,11 +34,46 @@ import { useQualityGuard } from '../hooks/useQualityGuard';
 import { usePlaybackRecovery } from '../hooks/usePlaybackRecovery';
 import { useKeepAwake } from '../hooks/useKeepAwake';
 import { useLibraryWatchProgress } from '../hooks/useLibraryWatchProgress';
+import { useOfflineProgress } from '../hooks/useOfflineProgress';
 import { readPreferredQualityHeight } from './preferredQuality';
 import { PlayerStorage } from './playerStorage';
 import type { Video, SkipMeta } from '../types';
 import { useColorExtraction } from '../hooks/useColorExtraction';
+import { SmartSkip } from '../features/SmartSkip';
+import { SceneCapture, SceneCaptureButton } from '../features/SceneCapture';
+import { MomentComments, MomentCommentsCheckbox } from '../features/MomentCommentsOverlay';
+import { RewatchMapOverlay } from '../features/RewatchMapOverlay';
+import { sanitizeRewatchMap, type RewatchMap } from '../features/rewatchMap';
+import { SceneMarkersOverlay } from '../features/SceneMarkersOverlay';
+import { sanitizeSceneMarkers, type SceneMarker } from '../features/sceneMarkers';
+import { OutroCardOverlay } from '../features/OutroCardOverlay';
+import { sanitizeOutroCard, type OutroCard } from '../features/outroCard';
+import { buildChapterCues } from '../features/skipSegments';
+import { buildFeatures } from '../features/playerFeatures';
+import { markProgrammaticSeek } from '../features/seekCollector';
+import { readMomentPref, sanitizeMoments, writeMomentPref, type MomentComment } from '../features/momentComments';
+import {
+  useBridgeMessages,
+  useFeatureHandshake,
+  useOutroStartReport,
+  useSeekReporting,
+  vidForEpisode,
+} from '../features/usePlayerBridge';
+import { TimelineReactionsBar } from '../features/TimelineReactionsBar';
+import {
+  filterSupportedRows,
+  hasAv1Rows,
+  manualOnlyHeights,
+  markAv1Failed,
+  rowCodec,
+  upscaledHeights,
+  useAv1Support,
+} from '../features/qualityLadder';
+import { sanitizeReactionsState, type ReactionsState } from '../features/timelineReactions';
 import './EmbedPlayer.css';
+import '../features/features.css';
+import { ClipButton, ClipMode, type ActiveCaption } from '../clip/ClipMode';
+import { initialRange, rangeFromParent, type ClipRange } from '../clip/clipRange';
 
 const regionNamesInTurkish = new Intl.DisplayNames(['tr'], {
   type: 'language',
@@ -87,12 +121,73 @@ export function EmbedPlayer() {
   const reportLibraryProgress = useLibraryWatchProgress(isOffline ? data?._id ?? null : null);
   const { liveState, setLiveMode, liveSeek, updateViewerCount, endLiveMode } = useLiveMode(playerRef);
   const canvasRef = useColorExtraction();
+  const isLive = liveState.enabled;
+  // Offline: the canvas is tainted (no crossOrigin) and nothing should report.
+  const onlineExtras = !isOffline && !isLive;
+
+  // UX-ROADMAP steps 1, 4, 5, 16 — see src/player-page/features/.
+  useFeatureHandshake(buildFeatures({ offline: isOffline, live: isLive, clipSupported: true }));
+  // Episodes swapped in by changeVideo carry their own vid (the URL's is the first one's).
+  const switchedVidsRef = useRef(new Map<string, string | undefined>());
+  const episodeVid = vidForEpisode(data?._id, { id, vid }, switchedVidsRef.current);
+  useSeekReporting(playerRef, { enabled: onlineExtras, tauId: isOffline ? undefined : data?._id, vid: episodeVid });
+  // UX-ROADMAP step 13: offline watch state + history/MAL sync (data._id = episodeId offline).
+  useOfflineProgress(playerRef, isOffline ? data?._id : undefined, isOffline);
+  const captureRef = useRef<(() => void) | null>(null);
+  const [momentItems, setMomentItems] = useState<MomentComment[]>([]);
+  const [momentsOn, setMomentsOn] = useState(readMomentPref);
+  const [rewatchMap, setRewatchMap] = useState<RewatchMap | null>(null);
+  const [sceneMarkers, setSceneMarkers] = useState<SceneMarker[]>([]);
+  const [outroCard, setOutroCard] = useState<OutroCard | null>(null);
+  const [reactions, setReactions] = useState<ReactionsState | null>(null);
+  useOutroStartReport(onlineExtras, data?._id, meta as Record<string, unknown> | null, data?.duration);
+  // Clip mode (step 14): only for signed-in active members, as told by the site.
+  const [clipAllowed, setClipAllowed] = useState(false);
+  const [clipRange, setClipRange] = useState<ClipRange | null>(null);
+  useBridgeMessages(playerRef, {
+    onCaptureFrame: () => captureRef.current?.(),
+    onMomentComments: (items) => setMomentItems(sanitizeMoments(items)),
+    onClipAllowed: setClipAllowed,
+    onRewatchMap: (message) => setRewatchMap(sanitizeRewatchMap(message)),
+    onSceneMarkers: (markers) => setSceneMarkers(sanitizeSceneMarkers(markers)),
+    onOutroCard: (message) => setOutroCard(sanitizeOutroCard(message)),
+    onReactionsHere: (message) => setReactions(sanitizeReactionsState(message)),
+    onOpenClip: (start, end) => {
+      const range = rangeFromParent(start, end, playerRef.current?.duration);
+      if (range) setClipRange(range);
+    },
+  });
+  const clipEnabled = clipAllowed && onlineExtras;
+  useEffect(() => {
+    if (!clipEnabled) setClipRange(null);
+  }, [clipEnabled]);
+  useEffect(() => {
+    setClipRange(null);
+  }, [data?._id]);
+  const disableMoments = useCallback(() => {
+    writeMomentPref(false);
+    postToParent('momentCommentsToggle', { value: false });
+    setMomentsOn(false);
+  }, []);
+  const chapterCues = useMemo(
+    () => buildChapterCues(meta as Record<string, unknown> | null, data?.duration ?? 0),
+    [meta, data?.duration]
+  );
   const enhancementContainerRef = useRef<HTMLDivElement>(null);
 
   // Re-applies the manual quality preference after every episode switch
   // (PLAY-05) — the "Otomatik" quality menu option resets otherwise.
-  const sourcesSignature = data
-    ? data.hls || data.urls.map((item) => item.url).join('|')
+  // AV1 rows (upscaled 2160p) only where AV1 decodes in hardware. Until the
+  // probe answers, a ladder that has one is held back, so the row is never
+  // offered and then withdrawn mid-load.
+  const av1Support = useAv1Support();
+  const av1Pending = !!data && !data.hls && av1Support === null && hasAv1Rows(data.urls);
+  const playableUrls = useMemo(() => filterSupportedRows(data?.urls ?? [], av1Support), [data, av1Support]);
+  const manualOnly = useMemo(() => manualOnlyHeights(playableUrls), [playableUrls]);
+  const upscaledSet = useMemo(() => upscaledHeights(playableUrls), [playableUrls]);
+
+  const sourcesSignature = data && !av1Pending
+    ? data.hls || playableUrls.map((item) => item.url).join('|')
     : null;
   useQualityPersistence(playerRef, sourcesSignature);
 
@@ -102,7 +197,19 @@ export function EmbedPlayer() {
   } = useVideoEnhancement(enhancementContainerRef);
 
   // HLS carries its own seamless switching; only the MP4 ladder needs pinning.
-  const qualityGuard = useQualityGuard(playerRef, { pinAuto: !data?.hls });
+  const qualityGuard = useQualityGuard(playerRef, { pinAuto: !data?.hls, manualOnlyHeights: manualOnly });
+
+  // An AV1 row that fails to decode although the probe said yes: drop AV1
+  // for the session; the ladder rebuilds without it (H.264 1080p).
+  const handlePlayerError = useCallback(() => {
+    const src = document.querySelector('video')?.currentSrc?.split('#')[0];
+    const failed = src ? playableUrls.find((item) => item.url === src) : undefined;
+    if (failed && rowCodec(failed) === 'av1') {
+      markAv1Failed();
+      return;
+    }
+    qualityGuard.handleError();
+  }, [playableUrls, qualityGuard]);
 
   const onPlaybackUnrecoverable = useCallback(() => {
     // The nudge did not take either, so this player is not going to start.
@@ -125,9 +232,19 @@ export function EmbedPlayer() {
     (videoId: string, videoVid?: string) => {
       const player = playerRef.current;
       if (player) {
+        markProgrammaticSeek();
         player.currentTime = 0;
       }
       readyFiredRef.current = false;
+      // Cleared here rather than on data._id: the site may post the next
+      // episode's map and moment comments before its fetch lands, and those
+      // must survive.
+      setRewatchMap(null);
+      setSceneMarkers([]);
+      setOutroCard(null);
+      setReactions(null);
+      setMomentItems([]);
+      switchedVidsRef.current.set(videoId, videoVid);
       fetchVideo(videoId, videoVid).then((result) => {
         if (result !== 'failed') return;
         // Nothing replaced the finished episode, so the viewer is still staring
@@ -157,6 +274,19 @@ export function EmbedPlayer() {
       })),
     [data]
   );
+
+  // Clip mode: the caption on screen, as data.subs[i] (its id is animecix-js Caption.id).
+  const getActiveCaption = useCallback((): ActiveCaption | null => {
+    const player = playerRef.current;
+    if (!player || !data) return null;
+    const active = player.textTracks
+      .toArray()
+      .find((t) => (t.kind === 'subtitles' || t.kind === 'captions') && t.mode === 'showing');
+    if (!active) return null;
+    const index = tracks.findIndex((t) => t.src === active.src);
+    const sub = index === -1 ? undefined : data.subs[index];
+    return sub ? { id: sub.id, label: tracks[index].label } : null;
+  }, [data, tracks]);
 
   // Only one track per kind may be default. Marking every same-language track
   // default made the player wait on all of them before it could start.
@@ -206,6 +336,7 @@ export function EmbedPlayer() {
         const tryRestore = () => {
           const p = playerRef.current;
           if (p && p.currentTime < 1 && t > 1) {
+            markProgrammaticSeek();
             p.currentTime = t;
           }
         };
@@ -308,12 +439,18 @@ export function EmbedPlayer() {
     document.oncontextmenu = (e) => e.preventDefault();
   }, []);
 
+  // Desktop clip render reads the same MP4 list the player streams from.
+  const clipSources = useMemo(
+    () => (data && !data.hls ? data.urls.map((item) => ({ label: item.label, url: item.url })) : []),
+    [data]
+  );
+
   const sources = useMemo((): unknown => {
     if (!data) return undefined;
     if (data.hls) return { src: data.hls, type: 'application/x-mpegurl' };
-    if (data.urls.length === 0) return undefined;
+    if (playableUrls.length === 0 || av1Pending) return undefined;
 
-    const entries = data.urls.map((item) => {
+    const entries = playableUrls.map((item) => {
       const height = parseInt(item.label.replace('p', ''));
       return {
         src: item.url,
@@ -321,7 +458,7 @@ export function EmbedPlayer() {
         width: Math.floor((data.ratio || 16 / 9) * height),
         type: 'video/mp4',
         bitrate: (8 * item.size) / (data.duration || 1),
-        codec: 'h264',
+        codec: rowCodec(item),
       };
     });
 
@@ -352,9 +489,13 @@ export function EmbedPlayer() {
         const bPreferred = b.height === preferredHeight ? 0 : 1;
         if (aPreferred !== bPreferred) return aPreferred - bPreferred;
       }
+      // Upscaled 2160p only plays when picked: never the first load.
+      const aManual = manualOnly.has(a.height) ? 1 : 0;
+      const bManual = manualOnly.has(b.height) ? 1 : 0;
+      if (aManual !== bManual) return aManual - bManual;
       return distance(a) - distance(b);
     });
-  }, [data]);
+  }, [data, playableUrls, av1Pending, manualOnly]);
 
   // Event handlers
   function onCanPlay() {
@@ -493,7 +634,7 @@ export function EmbedPlayer() {
         preload="auto"
         onProviderChange={onProviderChange}
         onQualityChange={qualityGuard.handleQualityChange}
-        onError={qualityGuard.handleError}
+        onError={handlePlayerError}
         onCanPlay={onCanPlay}
         onEnded={onEnded}
         onTimeUpdate={() => {
@@ -519,6 +660,19 @@ export function EmbedPlayer() {
               type={track.type}
             />
           ))}
+          {chapterCues.length > 0 && (
+            <Track
+              key={'chapters-' + chapterCues.map((cue) => cue.startTime + '-' + cue.endTime).join(',')}
+              kind="chapters"
+              type="json"
+              content={{ cues: chapterCues }}
+              language="tr"
+              label="Bölümler"
+              // Safari 27 holds autoplay until default text tracks load, so the
+              // chapters track is never default on iOS (no seek-bar chapters there).
+              default={!isIOS}
+            />
+          )}
         </MediaProvider>
 
         <div
@@ -542,12 +696,39 @@ export function EmbedPlayer() {
             topControlsGroupStart: !isOffline && playerTitle ? <span className="online-player-title">{playerTitle}</span> : undefined,
             beforePlayButton: episodeButton('prev'),
             afterPlayButton: episodeButton('next'),
-            settingsMenuItemsStart: <FlatSettingsMenu />,
+            settingsMenuItemsStart: (
+              <>
+                <FlatSettingsMenu />
+                {!isOffline && (
+                  <MomentCommentsCheckbox
+                    key={String(momentsOn)}
+                    defaultChecked={momentsOn}
+                    onChange={setMomentsOn}
+                  />
+                )}
+              </>
+            ),
+            afterChapterTitle: <TimelineReactionsBar state={reactions} active={onlineExtras} />,
+            beforeFullscreenButton: onlineExtras ? (
+              <>
+                {clipEnabled && (
+                  <ClipButton
+                    onPress={() => {
+                      const player = playerRef.current;
+                      setClipRange((current) =>
+                        current ? null : initialRange(player?.currentTime ?? 0, player?.duration)
+                      );
+                    }}
+                  />
+                )}
+                <SceneCaptureButton captureRef={captureRef} />
+              </>
+            ) : null,
             settingsMenuItemsEnd: (
               <>
                 <CaptionStylesMenu />
                 <CaptionsMenu />
-                <QualityMenu />
+                <QualityMenu upscaledHeights={upscaledSet} />
                 <SpeedMenu />
               </>
             ),
@@ -568,7 +749,37 @@ export function EmbedPlayer() {
             ),
           }}
         />
-        <SkipButton meta={meta} />
+        <SmartSkip
+          meta={meta as Record<string, unknown> | null}
+          seriesKey={data.title_id ? String(data.title_id) : undefined}
+          episodeNumber={data.episode_number}
+          // Markers are only real when signed (player.ipc.ts signs with the same secret).
+          trusted={!!import.meta.env.VITE_PLAYER_SECRET}
+          autoSkipAllowed={!isLive}
+        />
+        <SceneCapture
+          captureRef={captureRef}
+          enabled={onlineExtras}
+          episode={{ tauId: data._id, videoId: episodeVid }}
+          thumbnailsSrc={isOffline ? undefined : import.meta.env.VITE_API_BASE_URL + '/preview/' + id}
+        />
+        {clipEnabled && (
+          <ClipMode
+            range={clipRange}
+            onRangeChange={setClipRange}
+            getActiveCaption={getActiveCaption}
+            sources={clipSources}
+          />
+        )}
+        <MomentComments
+          items={momentItems}
+          active={momentsOn && onlineExtras}
+          meta={meta as Record<string, unknown> | null}
+          onDisable={disableMoments}
+        />
+        <RewatchMapOverlay map={rewatchMap} active={onlineExtras} />
+        <SceneMarkersOverlay markers={sceneMarkers} active={onlineExtras} />
+        <OutroCardOverlay card={outroCard} active={onlineExtras} />
         <MusicInfo meta={meta} />
       </MediaPlayer>
 

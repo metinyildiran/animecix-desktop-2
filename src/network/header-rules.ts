@@ -3,6 +3,8 @@ export interface HeaderRule {
   headers: {
     referer?: string;
     userAgent?: string;
+    /** Sent as X-Animecix-Client (soft desktop gate for desktop-only APIs). */
+    client?: string;
   };
   purpose: string;
 }
@@ -26,6 +28,18 @@ const CDN = import.meta.env.VITE_CDN_DOMAIN;
  */
 const R2_DOMAIN = 'irtau1.online';
 
+/** Host of the site, whose /secure/* API the desktop-only clip routes live on. */
+function siteHost(): string {
+  try {
+    return new URL(import.meta.env.VITE_SITE_URL).hostname;
+  } catch {
+    return '';
+  }
+}
+const SITE_HOST = siteHost();
+
+export const CLIENT_HEADER = 'X-Animecix-Client';
+
 export const HEADER_RULES: HeaderRule[] = [
   {
     urlPatterns: [`*://*.${CDN}/file/*`],
@@ -38,6 +52,23 @@ export const HEADER_RULES: HeaderRule[] = [
     headers: { referer: `https://${CDN}/` },
     purpose: 'API requests -- needs referer for auth',
   },
+  // UX-ROADMAP step 14: animecix-js expects this header on the clip routes so
+  // the clip API is not accidentally usable from the web site. Not a security
+  // boundary — it only keeps web builds from showing a feature they lack.
+  ...(SITE_HOST
+    ? [
+        {
+          // Dev builds load the site from the local Angular dev server
+          // (http://localhost:4200, which proxies /secure to the API).
+          urlPatterns: [
+            `*://${SITE_HOST}/secure/clips*`,
+            ...(import.meta.env.DEV ? ['*://localhost/secure/clips*'] : []),
+          ],
+          headers: { client: 'desktop' },
+          purpose: 'Clip API -- soft desktop-only gate',
+        },
+      ]
+    : []),
 ];
 
 /**
@@ -80,6 +111,9 @@ export function matchesHeaderRule(
   url: string,
   rules: HeaderRule[]
 ): HeaderRule | null {
+  // Electron's filter patterns ignore the port, so "*://localhost/..." also
+  // catches http://localhost:4200/... (dev site); match the same way here.
+  const urlWithoutPort = url.replace(/^([a-z]+:\/\/[^/:?#]+):\d+/i, '$1');
   for (const rule of rules) {
     for (const pattern of rule.urlPatterns) {
       // Convert Electron URL pattern to regex.
@@ -99,7 +133,7 @@ export function matchesHeaderRule(
           .replace(/:\/\/\.\*\\\./g, '://(.*\\.)?') +
         '$';
       const regex = new RegExp(regexStr);
-      if (regex.test(url)) return rule;
+      if (regex.test(url) || regex.test(urlWithoutPort)) return rule;
     }
   }
   return null;
